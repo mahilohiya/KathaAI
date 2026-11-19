@@ -1,5 +1,7 @@
 import { StoryReader } from "../../../components/StoryReader";
 
+export const instant = false;
+
 export default async function StoryPage({
   params,
 }: {
