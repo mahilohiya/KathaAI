@@ -25,7 +25,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
-      lang="hi"
+      lang="en"
       className={`${display.variable} ${sans.variable} ${hindi.variable} h-full antialiased`}
     >
       <body className="flex min-h-full flex-col bg-[#f6ead7] text-[#3f2a20]">{children}</body>

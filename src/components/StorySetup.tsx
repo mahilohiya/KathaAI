@@ -4,15 +4,15 @@ import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 import { generateStory } from "../lib/api";
 
-const THEMES = ["दोस्ती", "जंगल", "त्योहार", "जानवर", "स्कूल", "समुद्र"];
-const CHARACTERS = ["गोलू", "मीना", "चिंटू", "रानी", "आरा"];
+const THEMES = ["Friendship", "Jungle", "Festivals", "Animals", "School", "Ocean"];
+const CHARACTERS = ["Golu", "Meena", "Chintu", "Rani", "Ara"];
 
 export function StorySetup() {
   const router = useRouter();
   const [ageGroup, setAgeGroup] = useState<"3-5" | "6-8" | "9-10">("6-8");
-  const [theme, setTheme] = useState("जंगल");
-  const [character, setCharacter] = useState("गोलू");
-  const [interests, setInterests] = useState("जानवर और दोस्ती");
+  const [theme, setTheme] = useState("Jungle");
+  const [character, setCharacter] = useState("Golu");
+  const [interests, setInterests] = useState("animals and friendship");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -30,7 +30,7 @@ export function StorySetup() {
       });
       router.push(`/story/${story.id}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "कहानी नहीं बन सकी।");
+      setError(err instanceof Error ? err.message : "Could not create the story.");
     } finally {
       setLoading(false);
     }
@@ -39,13 +39,10 @@ export function StorySetup() {
   return (
     <form onSubmit={onSubmit} className="grid gap-6">
       <label className="grid gap-2">
-        <span className="text-sm font-semibold tracking-wide text-[#6b3a2a]">Language</span>
+        <span className="text-sm font-semibold tracking-wide text-[#6b3a2a]">Story language</span>
         <div className="flex gap-3">
           <span className="rounded-full bg-[#c45c26] px-4 py-2 text-sm font-medium text-white">
-            हिन्दी
-          </span>
-          <span className="rounded-full bg-[#ead9c4] px-4 py-2 text-sm text-[#8a6a52]">
-            ಕನ್ನಡ soon
+            Hindi (Devanagari)
           </span>
         </div>
       </label>
@@ -81,6 +78,12 @@ export function StorySetup() {
             </button>
           ))}
         </div>
+        <input
+          value={theme}
+          onChange={(e) => setTheme(e.target.value)}
+          placeholder="Or type your own theme…"
+          className="rounded-2xl border border-[#e2c8ad] bg-white px-4 py-3 text-sm"
+        />
       </fieldset>
 
       <label className="grid gap-2">
@@ -114,7 +117,7 @@ export function StorySetup() {
         disabled={loading}
         className="rounded-full bg-[#c45c26] px-6 py-3 text-base font-semibold text-white disabled:opacity-60"
       >
-        {loading ? "कहानी बन रही है..." : "कहानी शुरू करो"}
+        {loading ? "Creating your story…" : "Create story"}
       </button>
     </form>
   );

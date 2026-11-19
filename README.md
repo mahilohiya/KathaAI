@@ -16,6 +16,37 @@ bun dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
+## Running KathaAI
+
+The interface and story preferences are in English. Story titles, narration, and choices are generated in Hindi (Devanagari).
+
+1. Install frontend dependencies:
+   ```bash
+   npm install
+   ```
+
+2. Create a Python environment and install the backend:
+   ```powershell
+   py -3.10 -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   python -m pip install -r requirements.txt
+   ```
+
+3. Copy `.env.example` to `.env` and place your Google Gemini API key in `GEMINI_API_KEY`.
+   Obtain a key from Google AI Studio: https://aistudio.google.com/apikey
+
+4. Start the backend:
+   ```bash
+   npm run dev:backend
+   ```
+
+5. Start the frontend in a second terminal:
+   ```bash
+   npm run dev
+   ```
+
+Open http://localhost:3000. The API runs at http://localhost:8001. Stories require Gemini; if Gemini is unavailable, the app shows an error instead of returning offline story text. Restart the backend after Python code changes.
+
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.

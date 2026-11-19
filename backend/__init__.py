@@ -1,0 +1,1 @@
+"""KathaAI FastAPI backend."""

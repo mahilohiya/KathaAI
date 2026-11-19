@@ -19,7 +19,6 @@ export type StoryView = {
   theme: string;
   character: string;
   scene_index: number;
-  used_fallback: boolean;
   node: StoryNode;
   is_complete: boolean;
 };
