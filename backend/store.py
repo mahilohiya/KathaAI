@@ -44,6 +44,7 @@ class StoryStore(Protocol):
     async def create(self, story: dict) -> None: ...
     async def get(self, story_id: str) -> dict | None: ...
     async def update(self, story: dict) -> None: ...
+    async def delete(self, story_id: str) -> bool: ...
     async def list(self, *, reader_name: str | None = None, limit: int = 20) -> list[dict]: ...
 
 
@@ -66,6 +67,12 @@ class MemoryStore:
     async def update(self, story: dict) -> None:
         self._stories[story["id"]] = copy.deepcopy(story)
         self._stories.move_to_end(story["id"])
+
+    async def delete(self, story_id: str) -> bool:
+        if story_id in self._stories:
+            del self._stories[story_id]
+            return True
+        return False
 
     async def list(self, *, reader_name: str | None = None, limit: int = 20) -> list[dict]:
         items = sorted(self._stories.values(), key=lambda s: s["updated_at"], reverse=True)
@@ -130,6 +137,17 @@ class SupabaseStore:
             json=row,
             prefer="return=minimal",
         )
+
+    async def delete(self, story_id: str) -> bool:
+        if not is_valid_id(story_id):
+            return False
+        response = await self._request(
+            "DELETE",
+            params={"id": f"eq.{story_id}"},
+            prefer="return=representation",
+        )
+        rows = response.json()
+        return bool(rows)
 
     async def list(self, *, reader_name: str | None = None, limit: int = 20) -> list[dict]:
         params = {"select": "*", "order": "updated_at.desc", "limit": str(limit)}

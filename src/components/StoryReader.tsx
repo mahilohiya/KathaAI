@@ -11,6 +11,7 @@ import { Quiz } from "./Quiz";
 const ENDING_MESSAGE = {
   hi: "समाप्त — कहानी पूरी हुई!",
   kn: "ಮುಗಿಯಿತು — ಕಥೆ ಪೂರ್ಣವಾಯಿತು!",
+  ta: "முடிந்தது — கதை நிறைவடைந்தது!",
 };
 
 export function StoryReader({ storyId }: { storyId: string }) {
@@ -19,7 +20,8 @@ export function StoryReader({ storyId }: { storyId: string }) {
   const [error, setError] = useState<{ message: string; retryChoiceId?: string } | null>(null);
   const [loading, setLoading] = useState(false);
   const [activeChoiceId, setActiveChoiceId] = useState<string | null>(null);
-  const [sarvam, setSarvam] = useState(false);
+  const [backendTts, setBackendTts] = useState(true);
+  const [ttsType, setTtsType] = useState<"sarvam" | "google" | "browser">("google");
   const [speaking, setSpeaking] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
 
@@ -38,7 +40,12 @@ export function StoryReader({ storyId }: { storyId: string }) {
         );
       });
     getHealth()
-      .then((h) => !cancelled && setSarvam(h.tts === "sarvam"))
+      .then((h) => {
+        if (!cancelled) {
+          setBackendTts(h.tts === "sarvam" || h.tts === "google");
+          setTtsType(h.tts);
+        }
+      })
       .catch(() => undefined);
     return () => {
       cancelled = true;
@@ -81,7 +88,7 @@ export function StoryReader({ storyId }: { storyId: string }) {
     }
     setSpeaking(true);
     try {
-      await narrate(story.node.text, story.language, sarvam);
+      await narrate(story.node.text, story.language, backendTts);
     } finally {
       setSpeaking(false);
     }
@@ -182,7 +189,11 @@ export function StoryReader({ storyId }: { storyId: string }) {
           {speaking ? "■ Stop" : "▶ Listen"}
         </button>
         <span className="text-xs text-[#8a6a52]">
-          {sarvam ? "Voice: Sarvam AI" : "Voice: your browser"}
+          {ttsType === "sarvam"
+            ? "Voice: Sarvam AI"
+            : ttsType === "google"
+              ? "Voice: KathaAI Narration"
+              : "Voice: your browser"}
         </span>
       </div>
 

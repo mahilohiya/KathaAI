@@ -2,18 +2,22 @@ import { synthesizeSpeech } from "./api";
 import type { Language } from "./types";
 
 /**
- * Story narration. Uses Sarvam (natural Indian voices) when the backend has a
- * SARVAM_API_KEY, and falls back to the browser's built-in voice otherwise or
- * if Sarvam fails.
+ * Story narration.
+ * Uses high-quality backend Indian TTS (Sarvam or Google TTS) with seamless
+ * fallback to the browser's built-in Web Speech API voice.
  */
 
-const BROWSER_LANG: Record<Language, string> = { hi: "hi-IN", kn: "kn-IN" };
+const BROWSER_LANG: Record<Language, string> = {
+  hi: "hi-IN",
+  kn: "kn-IN",
+  ta: "ta-IN",
+};
 
 let currentAudio: HTMLAudioElement | null = null;
 let finishCurrent: (() => void) | null = null; // resolves a paused clip's promise
 let playToken = 0;
 
-export type NarrationSource = "sarvam" | "browser";
+export type NarrationSource = "backend" | "sarvam" | "browser";
 
 export function stopSpeaking() {
   playToken++;
@@ -28,10 +32,12 @@ export function stopSpeaking() {
   }
 }
 
-export function browserVoiceAvailable(language: Language) {
+export function browserVoiceAvailable(language: Language): boolean {
   if (typeof window === "undefined" || !window.speechSynthesis) return false;
   const prefix = language.toLowerCase();
-  return window.speechSynthesis.getVoices().some((v) => v.lang.toLowerCase().startsWith(prefix));
+  return window.speechSynthesis
+    .getVoices()
+    .some((v) => v.lang.toLowerCase().startsWith(prefix));
 }
 
 function speakWithBrowser(text: string, language: Language, onEnd?: () => void) {
@@ -40,7 +46,7 @@ function speakWithBrowser(text: string, language: Language, onEnd?: () => void) 
     return;
   }
   const utterance = new SpeechSynthesisUtterance(text);
-  utterance.lang = BROWSER_LANG[language];
+  utterance.lang = BROWSER_LANG[language] ?? "hi-IN";
   utterance.rate = 0.92;
   const voice = window.speechSynthesis
     .getVoices()
@@ -69,21 +75,26 @@ async function playChunks(audios: string[], mime: string, token: number) {
 export async function narrate(
   text: string,
   language: Language,
-  preferSarvam: boolean,
+  preferBackend: boolean = true,
 ): Promise<NarrationSource> {
   stopSpeaking();
   const token = playToken;
-  if (preferSarvam) {
+
+  // If backend is preferred or browser lacks a voice for this language (common for Kannada on Windows):
+  const shouldTryBackend = preferBackend || !browserVoiceAvailable(language);
+
+  if (shouldTryBackend) {
     try {
       const { audios, mime_type } = await synthesizeSpeech(text, language);
-      if (token !== playToken) return "sarvam"; // stopped while loading
+      if (token !== playToken) return "backend"; // stopped while loading
       await playChunks(audios, mime_type, token);
-      return "sarvam";
+      return "backend";
     } catch {
-      if (token !== playToken) return "sarvam";
+      if (token !== playToken) return "backend";
       // fall through to the browser voice
     }
   }
+
   await new Promise<void>((resolve) => speakWithBrowser(text, language, resolve));
   return "browser";
 }

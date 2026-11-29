@@ -1,9 +1,10 @@
-export type Language = "hi" | "kn";
+export type Language = "hi" | "kn" | "ta";
 export type AgeGroup = "3-5" | "6-8" | "9-10";
 
 export const LANGUAGE_LABELS: Record<Language, { english: string; native: string }> = {
   hi: { english: "Hindi", native: "हिन्दी" },
   kn: { english: "Kannada", native: "ಕನ್ನಡ" },
+  ta: { english: "Tamil", native: "தமிழ்" },
 };
 
 export type Choice = {
@@ -84,7 +85,7 @@ export type Health = {
   status: string;
   gemini_configured: boolean;
   storage: "memory" | "supabase";
-  tts: "sarvam" | "browser";
+  tts: "sarvam" | "google" | "browser";
   languages: Language[];
   max_scenes: number;
 };

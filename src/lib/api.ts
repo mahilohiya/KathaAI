@@ -79,6 +79,12 @@ export const generateStory = (payload: GeneratePayload) =>
 export const getStory = (storyId: string) =>
   request<StoryView>(`/api/stories/${encodeURIComponent(storyId)}`);
 
+export const deleteStory = (storyId: string) =>
+  request<{ status: string; deleted_id: string }>(
+    `/api/stories/${encodeURIComponent(storyId)}`,
+    { method: "DELETE" },
+  );
+
 export const choosePath = (storyId: string, choiceId: string, sceneIndex: number) =>
   request<StoryView>(
     `/api/stories/${encodeURIComponent(storyId)}/choose`,

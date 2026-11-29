@@ -8,7 +8,7 @@ import { LANGUAGE_LABELS, type AgeGroup, type Language } from "../lib/types";
 
 const THEMES = ["Friendship", "Jungle", "Festivals", "Animals", "School", "Ocean", "Space"];
 const CHARACTERS = ["Golu", "Meena", "Chintu", "Rani", "Ara"];
-const LANGUAGES: Language[] = ["hi", "kn"];
+const LANGUAGES: Language[] = ["hi", "kn", "ta"];
 
 export function StorySetup() {
   const router = useRouter();

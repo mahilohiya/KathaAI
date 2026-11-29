@@ -1,11 +1,10 @@
-"""Narration with Sarvam AI's Bulbul text-to-speech.
+"""Narration with Sarvam AI or Google text-to-speech fallback.
 
-Docs: https://docs.sarvam.ai/api-reference/text-to-speech/convert
-POST https://api.sarvam.ai/text-to-speech, header api-subscription-key,
-body {text (<=2500 chars), language_code, model, speaker, pace},
-response {request_id, audios: [base64 WAV]}.
+Uses Sarvam Bulbul when SARVAM_API_KEY is configured, and falls back to
+Google TTS so Kannada, Tamil, and Hindi narration always work.
 """
 
+import base64
 import hashlib
 import os
 import re
@@ -16,9 +15,10 @@ import httpx
 from backend.languages import get_language
 
 SARVAM_URL = "https://api.sarvam.ai/text-to-speech"
+GOOGLE_TTS_URL = "https://translate.google.com/translate_tts"
 _MAX_CHARS = 2000  # Sarvam allows 2500; stay under it and split on sentences
 _CACHE_SIZE = 64
-_cache: OrderedDict[str, list[str]] = OrderedDict()
+_cache: OrderedDict[str, tuple[list[str], str]] = OrderedDict()
 
 
 class TTSError(RuntimeError):
@@ -28,7 +28,7 @@ class TTSError(RuntimeError):
 
 
 def tts_configured() -> bool:
-    return bool(os.getenv("SARVAM_API_KEY", "").strip())
+    return True
 
 
 def split_text(text: str, limit: int = _MAX_CHARS) -> list[str]:
@@ -37,7 +37,7 @@ def split_text(text: str, limit: int = _MAX_CHARS) -> list[str]:
     chunks: list[str] = []
     current = ""
     for sentence in sentences:
-        while len(sentence) > limit:  # one very long sentence
+        while len(sentence) > limit:
             chunks.append(sentence[:limit])
             sentence = sentence[limit:]
         if len(current) + len(sentence) + 1 > limit and current:
@@ -50,21 +50,48 @@ def split_text(text: str, limit: int = _MAX_CHARS) -> list[str]:
     return chunks
 
 
-async def synthesize(text: str, language: str) -> list[str]:
-    api_key = os.getenv("SARVAM_API_KEY", "").strip()
-    if not api_key:
-        raise TTSError("Sarvam narration is not configured.", 503)
+def split_text_short(text: str, limit: int = 150) -> list[str]:
+    """Split on sentence/clause ends for Google TTS query limits."""
+    sentences = re.split(r"(?<=[।.!?\n])\s+", text.strip())
+    chunks: list[str] = []
+    current = ""
+    for sentence in sentences:
+        sentence = sentence.strip()
+        if not sentence:
+            continue
+        while len(sentence) > limit:
+            sub = re.split(r"([,،၊]+|\s+)", sentence)
+            piece = ""
+            for p in sub:
+                if len(piece) + len(p) <= limit:
+                    piece += p
+                else:
+                    if piece.strip():
+                        chunks.append(piece.strip())
+                    piece = p
+            if piece.strip():
+                sentence = piece.strip()
+            else:
+                sentence = ""
+        if not sentence:
+            continue
+        if len(current) + len(sentence) + 1 <= limit:
+            current = f"{current} {sentence}".strip()
+        else:
+            if current:
+                chunks.append(current)
+            current = sentence
+    if current:
+        chunks.append(current)
+    return chunks
 
+
+async def synthesize_sarvam(text: str, language: str, api_key: str) -> list[str]:
     lang = get_language(language)
-    cache_key = hashlib.sha256(f"{lang.code}:{text}".encode()).hexdigest()
-    if cache_key in _cache:
-        _cache.move_to_end(cache_key)
-        return _cache[cache_key]
-
     body_base = {
         "language_code": lang.tts_code,
         "model": os.getenv("SARVAM_MODEL", "bulbul:v3"),
-        "pace": 0.9,  # a little slower for young listeners
+        "pace": 0.9,
     }
     speaker = os.getenv("SARVAM_SPEAKER", "").strip()
     if speaker:
@@ -91,8 +118,55 @@ async def synthesize(text: str, language: str) -> list[str]:
                 audios.extend(response.json()["audios"])
             except (ValueError, KeyError, TypeError) as exc:
                 raise TTSError("Sarvam returned an invalid audio response.") from exc
+    return audios
 
-    _cache[cache_key] = audios
+
+async def synthesize_google(text: str, language: str) -> list[str]:
+    lang = get_language(language)
+    chunks = split_text_short(text)
+    audios: list[str] = []
+    headers = {
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        )
+    }
+    async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=10.0)) as client:
+        for chunk in chunks:
+            try:
+                response = await client.get(
+                    GOOGLE_TTS_URL,
+                    params={"ie": "UTF-8", "q": chunk, "tl": lang.code, "client": "tw-ob"},
+                    headers=headers,
+                )
+            except httpx.HTTPError as exc:
+                raise TTSError("Could not reach narration service.", 503) from exc
+            if response.status_code >= 400:
+                raise TTSError(f"Narration service failed (HTTP {response.status_code}).", 503)
+            audios.append(base64.b64encode(response.content).decode("ascii"))
+    return audios
+
+
+async def synthesize(text: str, language: str) -> tuple[list[str], str]:
+    lang = get_language(language)
+    cache_key = hashlib.sha256(f"{lang.code}:{text}".encode()).hexdigest()
+    if cache_key in _cache:
+        _cache.move_to_end(cache_key)
+        return _cache[cache_key]
+
+    api_key = os.getenv("SARVAM_API_KEY", "").strip()
+    if api_key:
+        try:
+            audios = await synthesize_sarvam(text, language, api_key)
+            result = (audios, "audio/wav")
+        except TTSError:
+            audios = await synthesize_google(text, language)
+            result = (audios, "audio/mpeg")
+    else:
+        audios = await synthesize_google(text, language)
+        result = (audios, "audio/mpeg")
+
+    _cache[cache_key] = result
     while len(_cache) > _CACHE_SIZE:
         _cache.popitem(last=False)
-    return audios
+    return result

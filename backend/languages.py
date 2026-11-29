@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
-LanguageCode = Literal["hi", "kn"]
+LanguageCode = Literal["hi", "kn", "ta"]
 
 
 @dataclass(frozen=True)
@@ -30,6 +30,13 @@ LANGUAGES: dict[str, Language] = {
         script="Kannada",
         tts_code="kn-IN",
         script_pattern=re.compile(r"[ಀ-೿]"),
+    ),
+    "ta": Language(
+        code="ta",
+        name="Tamil",
+        script="Tamil",
+        tts_code="ta-IN",
+        script_pattern=re.compile(r"[஀-௿]"),
     ),
 }
 

@@ -52,7 +52,7 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=_origins,
     allow_credentials=False,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Content-Type"],
 )
 
@@ -162,8 +162,8 @@ async def health():
         "status": "ok",
         "gemini_configured": bool(os.getenv("GEMINI_API_KEY", "").strip()),
         "storage": store.kind,
-        "tts": "sarvam" if tts_configured() else "browser",
-        "languages": ["hi", "kn"],
+        "tts": "sarvam" if bool(os.getenv("SARVAM_API_KEY", "").strip()) else "google",
+        "languages": ["hi", "kn", "ta"],
         "max_scenes": MAX_SCENES,
     }
 
@@ -336,10 +336,22 @@ async def submit_quiz(story_id: str, payload: QuizSubmitRequest):
         return _quiz_view(story)
 
 
+@app.delete("/api/stories/{story_id}")
+async def delete_story(story_id: str):
+    async with _lock(story_id):
+        await _load(story_id)
+        deleted = await store.delete(story_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Story not found")
+        _locks.pop(story_id, None)
+        return {"status": "ok", "deleted_id": story_id}
+
+
 @app.post("/api/tts", response_model=TTSResponse)
 async def text_to_speech(payload: TTSRequest):
     try:
-        return TTSResponse(audios=await synthesize(payload.text, payload.language))
+        audios, mime_type = await synthesize(payload.text, payload.language)
+        return TTSResponse(audios=audios, mime_type=mime_type)
     except TTSError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 

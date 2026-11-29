@@ -26,6 +26,9 @@ _BLOCKED_INDIC = {
     # Kannada
     "ಕೊಲೆ", "ರಕ್ತ", "ಬಂದೂಕು", "ಚಾಕು", "ಬಾಂಬ್", "ಆತ್ಮಹತ್ಯೆ", "ಶವ", "ಮದ್ಯ",
     "ಸಿಗರೇಟ್",
+    # Tamil
+    "கொலை", "இரத்தம்", "துப்பாக்கி", "கத்தி", "வெடிகுண்டு", "தற்கொலை", "பிணம்",
+    "மது", "சிகரெட்", "போதை",
 }
 
 # Phrases that look like attempts to steer the model instead of describing a story.

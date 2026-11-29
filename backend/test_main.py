@@ -31,6 +31,14 @@ KN_SCENE = {
         {"id": "choice-2", "text": "ನದಿಯ ಬಳಿ ಹೋಗು"},
     ],
 }
+TA_SCENE = {
+    "title": "மீனாவின் பயணம்",
+    "text": "மீனா காட்டிற்கு சென்றாள்.",
+    "choices": [
+        {"id": "choice-1", "text": "பறவையை பார்க்க"},
+        {"id": "choice-2", "text": "ஆற்றின் அருகே செல்ல"},
+    ],
+}
 HI_QUIZ = {
     "questions": [
         {"question": "मीना कहाँ गई?", "options": ["जंगल", "स्कूल", "बाज़ार"], "answer_index": 0},
@@ -73,7 +81,7 @@ def test_health():
     body = client.get("/api/health").json()
     assert body["status"] == "ok"
     assert body["storage"] == "memory"
-    assert set(body["languages"]) == {"hi", "kn"}
+    assert set(body["languages"]) == {"hi", "kn", "ta"}
 
 
 def test_generate_story(monkeypatch):
@@ -249,6 +257,10 @@ class _FakeClientFactory:
                 factory.calls.append((url, kwargs))
                 return factory.responses.pop(0)
 
+            async def get(self, url, **kwargs):
+                factory.calls.append((url, kwargs))
+                return factory.responses.pop(0)
+
         return _Ctx()
 
 
@@ -357,8 +369,54 @@ def test_gemini_validates_kannada(monkeypatch, gemini_env):
         asyncio.run(generate_story_json("prompt", language="kn"))
 
 
+# ---------- Tamil ----------
+
+def test_tamil_script_validation():
+    assert is_in_script("மீனா காட்டிற்கு சென்றாள்.", "ta")
+    assert not is_in_script("மீனா jungle", "ta")
+    assert not is_in_script("मीना जंगल में गई।", "ta")
+    assert not is_in_script("ಮೀನಾ ಕಾಡಿಗೆ ಹೋದಳು.", "ta")
+
+
+def test_tamil_story(monkeypatch):
+    seen = {}
+
+    async def fake(prompt, language="hi"):
+        seen["language"], seen["prompt"] = language, prompt
+        return json.loads(json.dumps(TA_SCENE))
+
+    monkeypatch.setattr(main, "generate_story_json", fake)
+    body = client.post("/api/stories/generate", json={**BASE, "language": "ta", "theme": "Jungle", "character": "Meena"}).json()
+    assert body["language"] == "ta" and body["node"]["language"] == "ta"
+    assert seen["language"] == "ta"
+    assert "Tamil" in seen["prompt"] and "Hindi" not in seen["prompt"]
+
+
+def test_gemini_validates_tamil(monkeypatch, gemini_env):
+    fake = _FakeClientFactory([_gemini_ok(HI_SCENE), _gemini_ok(HI_SCENE)])
+    monkeypatch.setattr(gemini.httpx, "AsyncClient", fake)
+    with pytest.raises(GeminiError, match="not Tamil-only"):
+        asyncio.run(generate_story_json("prompt", language="ta"))
+
+
 def test_unsupported_language_rejected():
-    assert client.post("/api/stories/generate", json={**BASE, "language": "ta"}).status_code == 422
+    assert client.post("/api/stories/generate", json={**BASE, "language": "te"}).status_code == 422
+
+
+# ---------- story deletion ----------
+
+def test_delete_story(monkeypatch):
+    story = create_story(monkeypatch)
+    story_id = story["id"]
+    assert client.get(f"/api/stories/{story_id}").status_code == 200
+    res = client.delete(f"/api/stories/{story_id}")
+    assert res.status_code == 200
+    assert res.json() == {"status": "ok", "deleted_id": story_id}
+    assert client.get(f"/api/stories/{story_id}").status_code == 404
+
+
+def test_delete_unknown_story():
+    assert client.delete("/api/stories/00000000-0000-0000-0000-000000000000").status_code == 404
 
 
 # ---------- persistence / progress ----------
@@ -457,8 +515,26 @@ def test_quiz_flow(monkeypatch):
 
 # ---------- TTS ----------
 
-def test_tts_not_configured(monkeypatch):
+def test_tts_without_sarvam_falls_back_to_google(monkeypatch):
     monkeypatch.delenv("SARVAM_API_KEY", raising=False)
+    tts._cache.clear()
+    fake = _FakeClientFactory([httpx.Response(200, content=b"fake-mp3-bytes")])
+    monkeypatch.setattr(tts.httpx, "AsyncClient", fake)
+    response = client.post("/api/tts", json={"text": "नमस्ते", "language": "hi"})
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body["audios"]) == 1
+    assert body["mime_type"] == "audio/mpeg"
+    url, kwargs = fake.calls[0]
+    assert url == tts.GOOGLE_TTS_URL
+    assert kwargs["params"]["tl"] == "hi"
+
+
+def test_tts_service_failure_is_503(monkeypatch):
+    monkeypatch.delenv("SARVAM_API_KEY", raising=False)
+    tts._cache.clear()
+    fake = _FakeClientFactory([httpx.Response(500)])
+    monkeypatch.setattr(tts.httpx, "AsyncClient", fake)
     response = client.post("/api/tts", json={"text": "नमस्ते", "language": "hi"})
     assert response.status_code == 503
 

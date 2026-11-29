@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { getDashboard } from "../lib/api";
+import { deleteStory, getDashboard } from "../lib/api";
 import { scriptFont } from "../lib/script";
 import { LANGUAGE_LABELS, type DashboardStats, type Language } from "../lib/types";
 
@@ -19,6 +19,7 @@ export function ParentDashboard() {
   const [reader, setReader] = useState("");
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [error, setError] = useState("");
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -33,6 +34,23 @@ export function ParentDashboard() {
       cancelled = true;
     };
   }, [reader]);
+
+  async function handleDelete(id: string, title: string) {
+    if (!window.confirm(`Are you sure you want to delete "${title}"?`)) {
+      return;
+    }
+    setDeletingId(id);
+    setError("");
+    try {
+      await deleteStory(id);
+      const updated = await getDashboard(reader || undefined);
+      setStats(updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not delete the story.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
 
   return (
     <div className="grid gap-8">
@@ -103,7 +121,18 @@ export function ParentDashboard() {
                     >
                       {s.title}
                     </Link>
-                    <span className="text-xs text-[#8a6a52]">{new Date(s.updated_at).toLocaleString()}</span>
+                    <div className="flex items-center gap-3">
+                      <span className="text-xs text-[#8a6a52]">{new Date(s.updated_at).toLocaleString()}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(s.id, s.title)}
+                        disabled={deletingId === s.id}
+                        className="rounded-full border border-[#e2c8ad] px-3 py-1 text-xs font-medium text-[#9b2c2c] hover:bg-[#fff0ed] disabled:opacity-50 transition-colors"
+                        title="Delete this story"
+                      >
+                        {deletingId === s.id ? "Deleting…" : "Delete"}
+                      </button>
+                    </div>
                   </div>
                   <p className="mt-1 text-sm text-[#8a6a52]">
                     {s.reader_name || "Unnamed reader"} · {LANGUAGE_LABELS[s.language].english} · ages {s.age_group} ·{" "}
