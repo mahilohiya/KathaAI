@@ -1,74 +1,106 @@
-import type { GeneratePayload, StoryView } from "./types";
+import type {
+  DashboardStats,
+  GeneratePayload,
+  Health,
+  Language,
+  QuizView,
+  StorySummary,
+  StoryView,
+} from "./types";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8001";
 
-/** Status codes that are safe to retry (transient backend/gateway errors). */
-const RETRYABLE_STATUSES = new Set([502, 503, 504]);
-const MAX_ATTEMPTS = 3;
+/** An error from the KathaAI API, with its HTTP status (0 = backend unreachable). */
+export class ApiError extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+    this.name = "ApiError";
+  }
+  /** Temporary problems the child can simply retry. */
+  get retryable() {
+    return this.status === 0 || this.status === 502 || this.status === 503 || this.status === 504;
+  }
+}
 
+const GET_ATTEMPTS = 3;
+
+/**
+ * The backend already retries Gemini, so POSTs are not retried here (a retry
+ * would wait up to three more Gemini rounds and could create duplicate
+ * stories). Only GETs are retried, and only when the backend is unreachable.
+ */
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  let lastError: Error = new Error("Request failed");
+  const attempts = !init?.method || init.method === "GET" ? GET_ATTEMPTS : 1;
+  const lastError = new ApiError("Could not reach the KathaAI server. Is the backend running on port 8001?", 0);
 
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
-    if (attempt > 0) {
-      // Short fixed backoff: 1s, then 2s
-      await new Promise((r) => setTimeout(r, 1000 * attempt));
-    }
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (attempt > 0) await new Promise((r) => setTimeout(r, 1000 * attempt));
 
     let response: Response;
     try {
       response = await fetch(`${API_URL}${path}`, {
         ...init,
-        headers: {
-          "Content-Type": "application/json",
-          ...(init?.headers ?? {}),
-        },
+        headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
       });
-    } catch (networkErr) {
-      // Network-level failure (backend not up yet, etc.) — retry
-      lastError =
-        networkErr instanceof Error
-          ? networkErr
-          : new Error("Network request failed");
-      continue;
+    } catch {
+      continue; // network failure: keep lastError, retry GETs
     }
 
     if (!response.ok) {
-      if (RETRYABLE_STATUSES.has(response.status)) {
-        // Transient server error — parse the message then retry
-        const body = await response
-          .json()
-          .catch(() => ({ detail: "Service temporarily unavailable" }));
-        lastError = new Error(body.detail ?? "Service temporarily unavailable");
-        continue;
-      }
-      // Non-retryable error — surface immediately
-      const body = await response
-        .json()
-        .catch(() => ({ detail: "Request failed" }));
-      throw new Error(body.detail ?? "Request failed");
+      const body = await response.json().catch(() => ({}));
+      throw new ApiError(detailMessage(body.detail) ?? `Request failed (HTTP ${response.status})`, response.status);
     }
-
     return response.json() as Promise<T>;
   }
-
   throw lastError;
 }
 
-export function generateStory(payload: GeneratePayload) {
-  return request<StoryView>("/api/stories/generate", {
-    method: "POST",
-    body: JSON.stringify(payload),
-  });
+/** FastAPI returns a string detail, or a list of validation errors for 422. */
+function detailMessage(detail: unknown): string | undefined {
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail) && detail.length) {
+    const first = detail[0] as { loc?: unknown[]; msg?: string };
+    const field = Array.isArray(first.loc) ? first.loc[first.loc.length - 1] : undefined;
+    return field ? `${String(field).replace("_", " ")}: ${first.msg}` : first.msg;
+  }
+  return undefined;
 }
 
-export function getStory(storyId: string) {
-  return request<StoryView>(`/api/stories/${storyId}`);
+const post = (body?: unknown): RequestInit => ({
+  method: "POST",
+  body: body === undefined ? undefined : JSON.stringify(body),
+});
+
+export const getHealth = () => request<Health>("/api/health");
+
+export const generateStory = (payload: GeneratePayload) =>
+  request<StoryView>("/api/stories/generate", post(payload));
+
+export const getStory = (storyId: string) =>
+  request<StoryView>(`/api/stories/${encodeURIComponent(storyId)}`);
+
+export const choosePath = (storyId: string, choiceId: string, sceneIndex: number) =>
+  request<StoryView>(
+    `/api/stories/${encodeURIComponent(storyId)}/choose`,
+    post({ choice_id: choiceId, scene_index: sceneIndex }),
+  );
+
+export function listStories(reader?: string, limit = 10) {
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (reader) params.set("reader", reader);
+  return request<StorySummary[]>(`/api/stories?${params}`);
 }
 
-export function choosePath(storyId: string, choiceId: string) {
-  return request<StoryView>(`/api/stories/${storyId}/choose`, {
-    method: "POST",
-    body: JSON.stringify({ choice_id: choiceId }),
-  });
+export const getQuiz = (storyId: string) =>
+  request<QuizView>(`/api/stories/${encodeURIComponent(storyId)}/quiz`, post());
+
+export const submitQuiz = (storyId: string, answers: number[]) =>
+  request<QuizView>(`/api/stories/${encodeURIComponent(storyId)}/quiz/submit`, post({ answers }));
+
+export const synthesizeSpeech = (text: string, language: Language) =>
+  request<{ audios: string[]; mime_type: string }>("/api/tts", post({ text, language }));
+
+export function getDashboard(reader?: string) {
+  const params = reader ? `?${new URLSearchParams({ reader })}` : "";
+  return request<DashboardStats>(`/api/dashboard${params}`);
 }
